@@ -25,11 +25,12 @@ YouTube only accepts uploads from a registered app, so you need your own free si
 1. Go to [console.cloud.google.com](https://console.cloud.google.com) and create a new project. Any name is fine.
 2. Search for **YouTube Data API v3** at the top, open it, and click **Enable**.
 3. Open **Google Auth Platform** from the menu and click **Get started**. Fill in a name and your email address, and choose **External** as the audience.
-4. Go to **Audience**, and under **Test users** add the Google account you use for YouTube.
+4. Only if your YouTube account is not the one that created this project: go to **Audience** and add it under **Test users**. If Google says "Ineligible accounts not added" for your own account, skip this step.
 5. Go to **Clients**, click **Create client**, and choose **Desktop app**.
 6. Click **Download JSON** right away. Google may not show the secret again later.
-7. In Video Uploader, press **Upload All** and select that file when it asks for it.
+7. In Video Uploader, press **Upload All** and select that file when it asks for it. ⚠️ Never share this JSON file or put it on GitHub.
 8. Your browser opens so you can sign in. Google warns that the app isn't verified. That is expected, because it is your own app: click **Continue**.
+
 
 
 ## ❔ FAQ
@@ -46,7 +47,7 @@ YouTube only accepts uploads from a registered app, so you need your own free si
  - The program isn't signed, because a certificate costs money. Click **More info** and **Run anyway**, or build it yourself with the steps below.
 
 **5. Does it change or delete my video files?**
- - No, it only reads them. Keep your originals, because YouTube compresses videos.
+ - Only if you ask it to. The red button moves an uploaded video to the Recycle Bin. YouTube compresses videos, so keep the originals of anything important.
 
 ## 🐛 Troubleshooting
 | Problem | Cause | Fix |
@@ -66,8 +67,8 @@ You need Windows and [Python](https://www.python.org/downloads/) 3.10 to 3.13.
 
 #### Clone the repo
 ```
-git clone https://github.com/YOUR-NAME/video-uploader.git
-cd video-uploader
+git clone https://github.com/Jesper-Steevels/video-uploader-for-youtube.git
+cd video-uploader-for-youtube
 ```
 #### Install the packages
 `python -m pip install -r requirements.txt pyinstaller`
