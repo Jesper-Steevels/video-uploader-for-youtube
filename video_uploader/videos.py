@@ -9,8 +9,8 @@ from PySide6.QtCore import (QAbstractTableModel, QLocale, QModelIndex, QObject, 
 from PySide6.QtGui import QImage, QTransform
 
 WAITING, UPLOADING, UPLOADED, FAILED = range(4)
-THUMBNAIL, NAME, LOCATION, SIZE, STATUS = range(5)
-HEADERS = ["Video", "Name", "Location", "Size", "Status"]
+THUMBNAIL, NAME, LOCATION, SIZE, STATUS, DELETE = range(6)
+HEADERS = ["Video", "Name", "Location", "Size", "Status", ""]
 THUMBNAIL_PIXELS = 320
 VideoRole = Qt.ItemDataRole.UserRole
 
@@ -136,10 +136,21 @@ class VideoModel(QAbstractTableModel):
         self.rows = {video.key: row for row, video in enumerate(self.videos)}
         self.endResetModel()
 
+    def remove(self, video):
+        """Take a deleted video out of the list, without scrolling the table."""
+        self.all.remove(video)
+        del self.by_key[video.key]
+        row = self.rows.get(video.key)
+        if row is not None:
+            self.beginRemoveRows(QModelIndex(), row, row)
+            del self.videos[row]
+            self.rows = {v.key: i for i, v in enumerate(self.videos)}
+            self.endRemoveRows()
+
     def changed(self, key):
         row = self.rows.get(key)
         if row is not None:
-            self.dataChanged.emit(self.index(row, 0), self.index(row, STATUS))
+            self.dataChanged.emit(self.index(row, 0), self.index(row, DELETE))
 
     def rowCount(self, parent=QModelIndex()):
         return 0 if parent.isValid() else len(self.videos)
@@ -167,6 +178,9 @@ class VideoModel(QAbstractTableModel):
                     video.size, 1, QLocale.DataSizeFormat.DataSizeTraditionalFormat)
             return {NAME: video.path.name, LOCATION: str(video.path.parent),
                     STATUS: video.status_text()}.get(column)
+        if column == DELETE and role in (Qt.ItemDataRole.ToolTipRole,
+                                         Qt.ItemDataRole.AccessibleTextRole):
+            return "Delete from this computer" if video.state == UPLOADED else None
         if role == Qt.ItemDataRole.ToolTipRole:
             return video.error if column == STATUS and video.state == FAILED else video.key
         return None

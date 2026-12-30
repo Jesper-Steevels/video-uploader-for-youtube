@@ -3,22 +3,29 @@ import shutil
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import QRect, QRectF, QSettings, QSize, Qt, QThreadPool, QUrl
+from PySide6.QtCore import QFile, QRect, QRectF, QSettings, QSize, Qt, QThreadPool, QUrl, Signal
 from PySide6.QtGui import (QColor, QDesktopServices, QFont, QFontDatabase, QFontMetrics, QIcon,
                            QKeySequence, QPainter, QPalette, QPen, QShortcut)
-from PySide6.QtWidgets import (QAbstractItemView, QApplication, QComboBox, QFileDialog,
+from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComboBox, QFileDialog,
                                QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMenu, QMessageBox,
                                QProgressBar, QPushButton, QStyledItemDelegate, QStyle,
                                QTableView, QVBoxLayout, QWidget)
 
 from . import APP_NAME, storage, theme
-from .videos import (FAILED, LOCATION, NAME, STATUS, THUMBNAIL, UPLOADED, UPLOADING,
+from .videos import (DELETE, FAILED, LOCATION, NAME, STATUS, THUMBNAIL, UPLOADED, UPLOADING,
                      WAITING, ScanJob, Signals, Video, VideoModel, VideoRole)
 from .youtube import Uploader
 
 ROW_HEIGHT = 64
 FILTERS = [("All videos", None), ("Not uploaded", {WAITING, UPLOADING, FAILED}),
            ("Uploaded", {UPLOADED}), ("Failed", {FAILED})]
+
+
+def delete_button_rect(cell, scale):
+    side = round(34 * scale)
+    button = QRect(0, 0, side, side)
+    button.moveCenter(cell.center())
+    return button
 
 
 class ComboBox(QComboBox):
@@ -52,6 +59,9 @@ class Cell(QStyledItemDelegate):
             self.paint_thumbnail(painter, option.rect, video)
         elif column == STATUS:
             self.paint_status(painter, option.rect, video, c, scale)
+        elif column == DELETE:
+            if video.state == UPLOADED:
+                self.paint_delete_button(painter, option.rect, video, scale)
         else:
             font = QFont(option.font)
             font.setPixelSize(round((15 if column == NAME else 13) * scale))
@@ -77,6 +87,17 @@ class Cell(QStyledItemDelegate):
         target = QRect(0, 0, size.width(), size.height())
         target.moveCenter(area.center())
         painter.drawImage(target, video.image)
+
+    def paint_delete_button(self, painter, rect, video, scale):
+        button = delete_button_rect(rect, scale)
+        hot = self.window.table.hot_key == video.key
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor(theme.DELETE_HOVER if hot else theme.DELETE))
+        painter.drawRoundedRect(button, 7 * scale, 7 * scale)
+        size = round(20 * scale)
+        icon = QRect(0, 0, size, size)
+        icon.moveCenter(button.center())
+        painter.drawPixmap(icon, self.window.trash_icon)
 
     def paint_status(self, painter, rect, video, c, scale):
         name = {UPLOADED: "uploaded", FAILED: "failed", UPLOADING: "uploading",
@@ -105,8 +126,11 @@ class Cell(QStyledItemDelegate):
 
 class Table(QTableView):
     """The video table. Shows a hint in the middle when there is nothing to list."""
+    delete_clicked = Signal(object)
     hint = ""
-    widths = (100, 0, 0, 100, 160)
+    hot_key = None      # the video whose delete button is under the mouse
+    pressed_key = None
+    widths = (100, 0, 0, 95, 150, 56)
 
     def set_hint(self, text):
         self.hint = text
@@ -116,11 +140,61 @@ class Table(QTableView):
         super().resizeEvent(event)
         self.fit_columns()
 
+    def button_at(self, position):
+        """Return the video whose delete button is at this position, if any."""
+        index = self.indexAt(position)
+        if index.isValid() and index.column() == DELETE:
+            video = index.data(VideoRole)
+            if video.state == UPLOADED and delete_button_rect(
+                    self.visualRect(index), self.window().scale).contains(position):
+                return video
+        return None
+
+    def set_hot(self, video):
+        key = video.key if video else None
+        if key != self.hot_key:
+            self.hot_key = key
+            self.viewport().setCursor(Qt.CursorShape.PointingHandCursor if key
+                                      else Qt.CursorShape.ArrowCursor)
+            self.viewport().update()
+
+    def mouseMoveEvent(self, event):
+        self.set_hot(self.button_at(event.position().toPoint()))
+        if not self.pressed_key:
+            super().mouseMoveEvent(event)
+
+    def leaveEvent(self, event):
+        self.set_hot(None)
+        super().leaveEvent(event)
+
+    def mousePressEvent(self, event):
+        video = self.button_at(event.position().toPoint())
+        self.pressed_key = None
+        if video and event.button() == Qt.MouseButton.LeftButton:
+            self.pressed_key = video.key
+        else:
+            super().mousePressEvent(event)
+
+    def mouseDoubleClickEvent(self, event):
+        if self.button_at(event.position().toPoint()):
+            self.mousePressEvent(event)
+        else:
+            super().mouseDoubleClickEvent(event)
+
+    def mouseReleaseEvent(self, event):
+        if not self.pressed_key:
+            super().mouseReleaseEvent(event)
+            return
+        video, key = self.button_at(event.position().toPoint()), self.pressed_key
+        self.pressed_key = None
+        if video and video.key == key:
+            self.delete_clicked.emit(video)
+
     def fit_columns(self):
         """Name and location share the room that the other columns leave."""
         scale = self.window().scale
         fixed = sum(round(width * scale) for width in self.widths)
-        room = max(self.viewport().width() - fixed, round(260 * scale))
+        room = max(self.viewport().width() - fixed, round(220 * scale))
         for column, width in enumerate(self.widths):
             self.setColumnWidth(column, round(width * scale))
         name = round(room * 0.54)
@@ -150,6 +224,7 @@ class Window(QWidget):
         self.scan_number = 0
         self.run_total = self.run_done = 0
         self.current_key = None
+        self.confirm_delete = True
 
         self.search = QLineEdit(placeholderText="Search for videos...")
         self.search.textChanged.connect(self.apply_filter)
@@ -174,6 +249,8 @@ class Window(QWidget):
         self.table.setHorizontalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
         self.table.setTabKeyNavigation(False)
         self.table.setWordWrap(False)
+        self.table.setMouseTracking(True)
+        self.table.delete_clicked.connect(lambda video: self.delete_videos([video]))
         self.table.verticalHeader().hide()
         self.table.verticalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Fixed)
         self.table.horizontalHeader().setHighlightSections(False)
@@ -217,6 +294,9 @@ class Window(QWidget):
             QShortcut(QKeySequence(key), self, lambda s=step: self.zoom(s))
         QShortcut(QKeySequence("Ctrl+F"), self, self.search.setFocus)
         QShortcut(QKeySequence("F5"), self, self.refresh_folder)
+        QShortcut(QKeySequence("Delete"), self.table,
+                  lambda: self.delete_videos(self.selected_videos()),
+                  context=Qt.ShortcutContext.WidgetShortcut)
 
         self.resize(1000, 680)
         if self.settings.contains("geometry"):
@@ -264,6 +344,7 @@ class Window(QWidget):
         ratio = self.devicePixelRatioF()
         self.video_icon = theme.pixmap("video", c["muted"], round(26 * scale), ratio)
         self.check_icon = theme.pixmap("check", c["uploaded"][2], round(15 * scale), ratio)
+        self.trash_icon = theme.pixmap("trash", "#ffffff", round(20 * scale), ratio)
         self.filter.arrow = theme.pixmap("chevron", c["text"], round(16 * scale), ratio)
         size = round(18 * scale)
         for button, name in ((self.all_button, "upload"), (self.selected_button, "selected"),
@@ -339,7 +420,8 @@ class Window(QWidget):
                               "uploaded before are shown as not uploaded.\n\n"
                               f"{storage.LOG_FILE}")
         self.scanning = False
-        self.model.set_videos([Video(path, size, log.get(str(path))) for path, size in found])
+        self.model.set_videos([Video(path, size, storage.uploaded_id(log, path, size))
+                               for path, size in found])
         self.table.set_hint("No videos match your search." if found
                             else "There are no mp4 videos in this folder.")
         self.show_counts()
@@ -461,6 +543,64 @@ class Window(QWidget):
                           QMessageBox.StandardButton.Ok, self)
         box.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         box.open()
+
+    # Deleting videos
+
+    def delete_videos(self, videos):
+        """Move uploaded videos to the Recycle Bin. Other videos are never touched."""
+        videos = [video for video in videos if video.state == UPLOADED]
+        if not videos or (self.confirm_delete and not self.ask_to_delete(videos)):
+            return
+        problems = []
+        for video in videos:
+            problem = self.delete_file(video)
+            if problem:
+                problems.append(f"{video.path.name}: {problem}")
+            else:
+                self.model.remove(video)
+        self.table.set_hot(None)
+        self.update_buttons()
+        if not self.uploader:
+            self.show_counts()
+        if problems:
+            more = f"\n\nand {len(problems) - 5} more" if len(problems) > 5 else ""
+            self.show_problem("Not deleted:\n\n" + "\n\n".join(problems[:5]) + more)
+
+    def ask_to_delete(self, videos):
+        name = f'"{videos[0].path.name}"' if len(videos) == 1 \
+            else f"{len(videos)} uploaded videos"
+        box = QMessageBox(QMessageBox.Icon.Warning, APP_NAME,
+                          f"Move {name} to the Recycle Bin?", parent=self)
+        box.setInformativeText("This only deletes the file on this computer. "
+                               "YouTube keeps its own copy, in lower quality.")
+        dont_ask = QCheckBox("Don't ask again until I close the program", box)
+        box.setCheckBox(dont_ask)
+        delete = box.addButton("Delete", QMessageBox.ButtonRole.DestructiveRole)
+        box.setDefaultButton(box.addButton(QMessageBox.StandardButton.Cancel))
+        box.exec()
+        if box.clickedButton() is not delete:
+            return False
+        self.confirm_delete = not dont_ask.isChecked()
+        return True
+
+    @staticmethod
+    def delete_file(video):
+        """Delete one file. Returns the reason if that wasn't possible."""
+        try:
+            if video.path.stat().st_size != video.size:
+                return "The file has changed since it was listed. Press Refresh first."
+        except FileNotFoundError:
+            return ""  # already gone
+        except OSError:
+            return "The file can't be opened."
+        try:
+            storage.add_to_log(video.path, video.video_id, video.size)
+        except (OSError, ValueError):
+            return "The list of finished uploads can't be saved."
+        if not QFile(video.key).moveToTrash():
+            return ("Windows can't move it to the Recycle Bin. It may be open in another "
+                    "program, or on a drive without a Recycle Bin.")
+        return ""
 
     # Opening videos
 

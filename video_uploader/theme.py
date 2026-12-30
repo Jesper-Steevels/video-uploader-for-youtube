@@ -5,6 +5,8 @@ from PySide6.QtSvg import QSvgRenderer
 
 from .storage import ASSETS
 
+DELETE, DELETE_HOVER = "#c42b1c", "#9c2115"  # the red delete button, in both modes
+
 THEMES = {
     "light": {
         "window": "#ffffff", "text": "#1b1b1b", "muted": "#5c5c5c", "grid": "#dcdcdc",
@@ -90,5 +92,10 @@ def style_sheet(c, scale):
     QMenu::item {{ padding: {px(7)} {px(20)}; }}
     QMenu::item:selected {{ background: {c['select']}; }}
     QMenu::item:disabled {{ color: {c['text_off']}; }}
+    QCheckBox {{ spacing: {px(8)}; }}
+    QCheckBox::indicator {{ width: {px(16)}; height: {px(16)}; border-radius: 2px;
+        border: 1px solid {c['muted']}; background: {c['field']}; }}
+    QCheckBox::indicator:checked {{ background: #0f6cbd; border-color: {c['accent']};
+        image: url("{(ASSETS / 'icons' / 'check-white.svg').as_posix()}"); }}
     QToolTip {{ background: {c['field']}; border: 1px solid {c['border']}; padding: {px(4)}; }}
     """

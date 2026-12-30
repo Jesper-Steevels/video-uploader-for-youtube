@@ -79,14 +79,14 @@ class Uploader:
                 self.signals.activity.emit(f"Uploading {number} of {len(self.paths)}")
                 self.signals.state.emit(str(path), UPLOADING, 0)
                 try:
-                    video_id = self.upload(youtube, path)
+                    video_id, size = self.upload(youtube, path)
                 except VideoFailed as error:
                     self.signals.state.emit(str(path), FAILED, str(error))
                     continue
                 except Exception:
                     self.signals.state.emit(str(path), WAITING, None)
                     raise
-                add_to_log(path, video_id)
+                add_to_log(path, video_id, size)
                 self.signals.state.emit(str(path), UPLOADED, video_id)
         except Stopped:
             pass
@@ -146,13 +146,21 @@ class Uploader:
         return result["creds"]
 
     def upload(self, youtube, path):
+        """Upload one video and return its YouTube id and its size."""
         try:
-            if path.stat().st_size == 0:
+            size = path.stat().st_size
+            if size == 0:
                 raise VideoFailed("The file is empty")
             media = MediaFileUpload(str(path), mimetype="video/mp4",
                                     chunksize=CHUNK_SIZE, resumable=True)
         except OSError as error:
             raise VideoFailed("The file can't be opened") from error
+        try:
+            return self.send(youtube, path, media), size
+        finally:
+            media.stream().close()  # an open file can't be deleted
+
+    def send(self, youtube, path, media):
         request = youtube.videos().insert(
             part="snippet,status", media_body=media, notifySubscribers=False,
             body={"snippet": {"title": make_title(path)},

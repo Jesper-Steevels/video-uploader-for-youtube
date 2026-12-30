@@ -7,6 +7,7 @@ import json
 import os
 import shutil
 import sys
+import threading
 from pathlib import Path
 
 from . import APP_NAME
@@ -21,6 +22,8 @@ TOKEN_FILE = DATA_DIR / "token.json"
 LOG_FILE = DATA_DIR / "uploaded.json"
 SETTINGS_FILE = DATA_DIR / "settings.ini"
 
+log_lock = threading.Lock()  # uploading and deleting can both change the list
+
 
 def prepare():
     """Create the data folder, and take over the upload list of an older version."""
@@ -31,18 +34,33 @@ def prepare():
 
 
 def load_log():
-    """Return {video path: YouTube id} for every finished upload."""
+    """Return {video path: {"id": YouTube id, "size": bytes}} for finished uploads.
+
+    Versions before 1.1 stored only the YouTube id, as plain text.
+    """
     if not LOG_FILE.exists():
         return {}
     return json.loads(LOG_FILE.read_text(encoding="utf-8"))
 
 
-def add_to_log(path, video_id):
-    log = load_log()
-    log[str(path)] = video_id
-    temp = LOG_FILE.with_suffix(".tmp")
-    temp.write_text(json.dumps(log, indent=2, ensure_ascii=False), encoding="utf-8")
-    temp.replace(LOG_FILE)
+def uploaded_id(log, path, size):
+    """Return the YouTube id of a video, or None if this file wasn't uploaded.
+
+    A different size means that another video now has the same name.
+    """
+    entry = log.get(str(path))
+    if isinstance(entry, dict):
+        return entry["id"] if entry["size"] == size else None
+    return entry
+
+
+def add_to_log(path, video_id, size):
+    with log_lock:
+        log = load_log()
+        log[str(path)] = {"id": video_id, "size": size}
+        temp = LOG_FILE.with_suffix(".tmp")
+        temp.write_text(json.dumps(log, indent=2, ensure_ascii=False), encoding="utf-8")
+        temp.replace(LOG_FILE)
 
 
 def is_sign_in_file(path):
