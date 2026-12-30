@@ -31,7 +31,6 @@ YouTube only accepts uploads from a registered app, so you need your own free si
 7. In Video Uploader, press **Upload All** and select that file when it asks for it.
 8. Your browser opens so you can sign in. Google warns that the app isn't verified. That is expected, because it is your own app: click **Continue**.
 
-> ⚠️ Never share this JSON file or put it on GitHub.
 
 ## ❔ FAQ
 **1. Can other people see my videos?**
@@ -41,7 +40,7 @@ YouTube only accepts uploads from a registered app, so you need your own free si
  - By default, Google allows 100 uploads per project per day, and YouTube can set a lower limit for your channel. When a limit is reached the program stops. Press Upload All again the next day to continue.
 
 **3. Why do I have to sign in again after a week?**
- - Google ends the sign-in after 7 days for apps that are in testing, which yours is.
+ - Google ends the sign-in after 7 days for apps that are in testing.
 
 **4. Windows SmartScreen shows a warning**
  - The program isn't signed, because a certificate costs money. Click **More info** and **Run anyway**, or build it yourself with the steps below.
@@ -80,8 +79,8 @@ cd video-uploader
 Output: `dist/Video Uploader/`
 
 ## 🔽 Disclaimer
+- Completely vibecoded!!!
 - This project is not affiliated with or endorsed by YouTube or Google.
-- The look of the program and this README are inspired by [Server Picker X](https://github.com/FN-FAL113/server-picker-x).
 - Built with [Qt for Python](https://doc.qt.io/qtforpython/), [PyAV](https://github.com/PyAV-Org/PyAV) and FFmpeg. Icons: [Fluent UI System Icons](https://github.com/microsoft/fluentui-system-icons) (MIT). Font: [Inter](https://github.com/rsms/inter) (OFL).
 - Sample photos in the screenshots come from [scikit-image](https://github.com/scikit-image/scikit-image).
 
